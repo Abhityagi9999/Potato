@@ -1,0 +1,117 @@
+{% extends 'base.html' %}
+
+{% block title %}AI Assistant | Potato Disease AI{% endblock %}
+
+{% block content %}
+<div class="chat-container animation-fade-in-up">
+    <div class="chat-card glass-card">
+        <div class="chat-header">
+            <div class="chat-title">
+                <i class="fa-solid fa-robot text-gradient"></i> AI Agriculture Assistant
+            </div>
+            <div class="chat-context">
+                Context: <span class="badge">{{ disease_label.replace('Potato___', '').replace('_', ' ') }}</span>
+            </div>
+        </div>
+
+        <div class="chat-messages" id="chat-messages">
+            <!-- Initial AI Greeting -->
+            <div class="message ai-message">
+                <div class="message-content">
+                    Hello! I am your AI Agriculture Assistant. I see that your potato leaf may have signs of <strong>{{ disease_label.replace('Potato___', '').replace('_', ' ') }}</strong>. What questions do you have about symptoms, prevention, or treatment?
+                </div>
+            </div>
+        </div>
+
+        <div class="chat-input-area">
+            <form id="chat-form" style="display: flex; gap: 10px; width: 100%;">
+                <input type="hidden" id="disease_label" value="{{ disease_label }}">
+                <input type="hidden" id="disease_display_name" value="{{ disease_display_name }}">
+                <input type="text" id="user-input" class="chat-input" placeholder="Type your question here (e.g. How to prevent this?)..." required autocomplete="off">
+                <button type="submit" class="btn btn-primary" id="send-btn">
+                    <i class="fa-solid fa-paper-plane"></i>
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const chatForm = document.getElementById('chat-form');
+    const userInput = document.getElementById('user-input');
+    const chatMessages = document.getElementById('chat-messages');
+    const diseaseLabel = document.getElementById('disease_label').value;
+    const displayName = document.getElementById('disease_display_name').value;
+    const sendBtn = document.getElementById('send-btn');
+
+    chatForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        
+        const query = userInput.value.trim();
+        if (!query) return;
+
+        // Add user message to UI
+        appendMessage(query, 'user-message');
+        userInput.value = '';
+        
+        // Show typing indicator
+        const typingIndicator = appendMessage('<i class="fa-solid fa-ellipsis"></i> AI is thinking...', 'ai-message typing');
+        
+        // Disable input while fetching
+        userInput.disabled = true;
+        sendBtn.disabled = true;
+
+        try {
+            const response = await fetch('/api/chat', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify({
+                    query: query,
+                    label: diseaseLabel,
+                    display_name: displayName
+                })
+            });
+            
+            const data = await response.json();
+            
+            // Remove typing indicator
+            typingIndicator.remove();
+            
+            if (response.ok) {
+                appendMessage(data.answer, 'ai-message');
+            } else {
+                appendMessage('Sorry, I encountered an error. Please try again later.', 'ai-message error');
+            }
+        } catch (error) {
+            typingIndicator.remove();
+            appendMessage('Network error. Failed to connect to AI server.', 'ai-message error');
+        } finally {
+            // Re-enable input
+            userInput.disabled = false;
+            sendBtn.disabled = false;
+            userInput.focus();
+        }
+    });
+
+    function appendMessage(text, className) {
+        const msgDiv = document.createElement('div');
+        msgDiv.className = `message ${className}`;
+        
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'message-content';
+        contentDiv.innerHTML = text; // Allow safe HTML for typing indicator/bold
+        
+        msgDiv.appendChild(contentDiv);
+        chatMessages.appendChild(msgDiv);
+        
+        // Auto scroll
+        chatMessages.scrollTop = chatMessages.scrollHeight;
+        
+        return msgDiv;
+    }
+</script>
+{% endblock %}

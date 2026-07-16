@@ -1,0 +1,26 @@
+# Virtual environments
+venv/
+env/
+.env
+
+# Python cache files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# User-uploaded images
+static/uploads/*
+!static/uploads/.gitkeep
+
+# Datasets
+Archive 35/
+Archive 35.zip
+dataset/
+
+# Trained model files (too large for GitHub, train locally)
+*.h5
+
+# IDE files
+.vscode/
+.idea/
+*.swp

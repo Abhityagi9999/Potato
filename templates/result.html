@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}Result | Potato Disease AI{% endblock %}
+
+{% block content %}
+<div class="result-container animation-fade-in-up">
+    <div class="result-card glass-card">
+        <div class="result-header">
+            <h2>Analysis Complete</h2>
+            <div class="confidence-badge">Confidence: {{ confidence }}%</div>
+        </div>
+
+        <div class="result-body">
+            <div class="image-showcase">
+                <img src="{{ url_for('static', filename='uploads/' + image_file) }}" alt="Analyzed Leaf">
+            </div>
+
+            <div class="diagnosis-box">
+                <p class="diagnosis-subtitle">Detected Condition</p>
+                <h3 class="diagnosis-title 
+                    {% if disease_name == 'Healthy' %}text-success
+                    {% elif disease_name == 'Early Blight' %}text-warning
+                    {% else %}text-danger{% endif %}">
+                    {{ disease_name }}
+                </h3>
+
+                <div class="diagnosis-info">
+                    {% if disease_name == 'Healthy' %}
+                    <p><i class="fa-solid fa-check-circle text-success"></i> Good news! Your potato leaf looks healthy. Keep up the good farming practices.</p>
+                    {% elif disease_name == 'Early Blight' %}
+                    <p><i class="fa-solid fa-exclamation-triangle text-warning"></i> This leaf exhibits signs of Early Blight (Alternaria solani). Consider applying fungicide and ensuring proper spacing.</p>
+                    {% else %}
+                    <p><i class="fa-solid fa-skull-crossbones text-danger"></i> High risk! This leaf shows signs of Late Blight (Phytophthora infestans). Immediate action is required to save your crop.</p>
+                    {% endif %}
+                </div>
+
+                <div class="action-buttons">
+                    <a href="/upload" class="btn btn-outline"><i class="fa-solid fa-redo"></i> Scan Another</a>
+                    <a href="/chat/{{ csv_label }}" class="btn btn-primary pulse-anim"><i class="fa-solid fa-robot"></i> Ask AI Assistant</a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

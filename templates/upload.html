@@ -1,0 +1,114 @@
+{% extends 'base.html' %}
+
+{% block title %}Upload Image | Potato Disease AI{% endblock %}
+
+{% block content %}
+<div class="upload-container animation-fade-in">
+    <div class="upload-card glass-card">
+        <h2 class="text-center">Upload Leaf Image</h2>
+        <p class="text-center text-muted">Supported formats: JPG, PNG</p>
+
+        <form action="/predict" method="POST" enctype="multipart/form-data" id="upload-form">
+            <div class="drop-zone" id="drop-zone">
+                <i class="fa-solid fa-cloud-arrow-up drop-zone-icon"></i>
+                <span class="drop-zone-prompt">Drag & Drop Image Here<br>or <span class="text-gradient">Click to Browse</span></span>
+                <input type="file" name="file" id="file-input" accept="image/jpeg, image/png" required>
+            </div>
+            
+            <div class="file-preview" id="file-preview" style="display: none;">
+                <img id="preview-image" src="" alt="Image Preview">
+                <p id="file-name" class="file-name"></p>
+                <button type="button" class="btn btn-outline btn-sm" id="remove-btn">Remove</button>
+            </div>
+
+            <button type="submit" class="btn btn-primary btn-block submit-btn" id="submit-btn" disabled>
+                Analyze Leaf <i class="fa-solid fa-arrow-right"></i>
+            </button>
+        </form>
+
+        <div class="loading-overlay glassmorphism" id="loading-overlay">
+            <div class="loader-content">
+                <div class="spinner"></div>
+                <h3>AI is analyzing...</h3>
+                <p>Running CNN inference</p>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+    const dropZone = document.getElementById('drop-zone');
+    const fileInput = document.getElementById('file-input');
+    const previewContainer = document.getElementById('file-preview');
+    const previewImage = document.getElementById('preview-image');
+    const fileNameDisplay = document.getElementById('file-name');
+    const removeBtn = document.getElementById('remove-btn');
+    const submitBtn = document.getElementById('submit-btn');
+    const uploadForm = document.getElementById('upload-form');
+    const loadingOverlay = document.getElementById('loading-overlay');
+
+    // Handle drag over
+    dropZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        dropZone.classList.add('drag-over');
+    });
+
+    // Handle drag leave
+    dropZone.addEventListener('dragleave', () => {
+        dropZone.classList.remove('drag-over');
+    });
+
+    // Handle drop
+    dropZone.addEventListener('drop', (e) => {
+        e.preventDefault();
+        dropZone.classList.remove('drag-over');
+        if (e.dataTransfer.files.length) {
+            fileInput.files = e.dataTransfer.files;
+            handleFiles();
+        }
+    });
+
+    // Handle click on drop zone
+    dropZone.addEventListener('click', () => {
+        fileInput.click();
+    });
+
+    // Handle file selection
+    fileInput.addEventListener('change', handleFiles);
+
+    function handleFiles() {
+        if (fileInput.files.length > 0) {
+            const file = fileInput.files[0];
+            const reader = new FileReader();
+            
+            reader.onload = (e) => {
+                previewImage.src = e.target.result;
+                fileNameDisplay.textContent = file.name;
+                dropZone.style.display = 'none';
+                previewContainer.style.display = 'flex';
+                submitBtn.disabled = false;
+            };
+            
+            reader.readAsDataURL(file);
+        }
+    }
+
+    // Handle remove
+    removeBtn.addEventListener('click', () => {
+        fileInput.value = '';
+        dropZone.style.display = 'flex';
+        previewContainer.style.display = 'none';
+        submitBtn.disabled = true;
+    });
+
+    // Handle loading animation
+    uploadForm.addEventListener('submit', (e) => {
+        if(fileInput.files.length > 0) {
+            loadingOverlay.style.display = 'flex';
+        }
+    });
+
+</script>
+{% endblock %}

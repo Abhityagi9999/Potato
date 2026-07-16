@@ -1,0 +1,41 @@
+{% extends 'base.html' %}
+
+{% block title %}Home | Potato Disease AI{% endblock %}
+
+{% block content %}
+<div class="hero-section">
+    <div class="hero-content animation-fade-in-up">
+        <div class="badge">Next Generation Smart Agriculture</div>
+        <h1 class="hero-title">Detect Potato Diseases with <span class="text-gradient">AI Precision</span>.</h1>
+        <p class="hero-subtitle">Upload an image of a potato leaf and instantly know whether it's healthy, or suffering from Early Blight or Late Blight. Featuring a built-in AI Chatbot to guide your treatment.</p>
+        
+        <div class="hero-buttons">
+            <a href="/upload" class="btn btn-primary btn-lg">
+                <i class="fa-solid fa-upload"></i> Upload Image Now
+            </a>
+            <a href="#features" class="btn btn-outline btn-lg">Learn More</a>
+        </div>
+    </div>
+</div>
+
+<div id="features" class="features-section">
+    <h2 class="section-title text-center">How it Works</h2>
+    <div class="features-grid">
+        <div class="feature-card glass-card">
+            <div class="feature-icon"><i class="fa-solid fa-camera-retro"></i></div>
+            <h3>1. Upload</h3>
+            <p>Take a clear picture of the potato leaf showcasing the symptoms and upload it.</p>
+        </div>
+        <div class="feature-card glass-card">
+            <div class="feature-icon"><i class="fa-solid fa-microchip"></i></div>
+            <h3>2. AI Analysis</h3>
+            <p>Our deep learning Convolutional Neural Network analyzes the image pattern.</p>
+        </div>
+        <div class="feature-card glass-card">
+            <div class="feature-icon"><i class="fa-solid fa-diagnoses"></i></div>
+            <h3>3. Get Diagnosis</h3>
+            <p>Receive your result with confidence scores and connect with our RAG Chatbot for treatment Q&A.</p>
+        </div>
+    </div>
+</div>
+{% endblock %}
