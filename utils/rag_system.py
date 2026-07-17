@@ -201,7 +201,7 @@ Verified Knowledge Base:
     # Step 3d: Groq API ko call karo
     try:
         response = client.chat.completions.create(
-            model="llama3-8b-8192",     # LLM model name (Meta ka LLaMA 3)
+            model="llama-3.1-8b-instant",     # LLM model name (Meta ka active LLaMA 3.1)
             messages=[
                 {"role": "system", "content": system_message},   # System instructions
                 {"role": "user", "content": user_question}        # User ka actual question
