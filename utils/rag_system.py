@@ -108,16 +108,16 @@ def get_answer_from_groq(user_question, disease_label, disease_display_name):
     # 2. Groq API client initialize karo
     client = Groq(api_key=GROQ_API_KEY)
 
-    # 3. System instructions (Retrieved answers ko shi way mein form karne ke liye)
+    # 3. System instructions (Retrieved answers ko shi way me chhota aur crisp likhne ke liye)
     system_message = f"""You are an expert agricultural assistant for potato plants diagnosed with '{disease_display_name}'.
 Below are 2 factual answers retrieved from our FAISS vector database regarding the user's question.
-Formulate a clear, well-structured, natural answer using ONLY these retrieved points:
+Formulate a SHORT and CRISP answer in MAXIMUM 2 to 3 sentences (under 50 words) using ONLY these retrieved points. Do NOT write long paragraphs or numbered lists:
 
 Retrieved Answers from FAISS Vector DB:
 - {answers_context}
 """
 
-    # 4. Groq LLM ko call karo
+    # 4. Groq LLM ko call karo (max_tokens=90 taaki answer lamba na ho)
     try:
         response = client.chat.completions.create(
             model="llama-3.1-8b-instant",
@@ -126,7 +126,7 @@ Retrieved Answers from FAISS Vector DB:
                 {"role": "user", "content": user_question}
             ],
             temperature=0.3,
-            max_tokens=256
+            max_tokens=90
         )
         return response.choices[0].message.content
     except Exception as e:
