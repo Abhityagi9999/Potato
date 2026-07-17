@@ -8,3 +8,4 @@ numpy==1.26.4
 Pillow==10.3.0
 gunicorn==22.0.0
 groq
+faiss-cpu

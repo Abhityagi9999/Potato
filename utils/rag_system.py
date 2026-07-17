@@ -1,219 +1,133 @@
 # ============================================================
-# RAG SYSTEM + GROQ LLM CHATBOT - Simple Version (No Classes)
+# RAG SYSTEM with FAISS VECTOR DATABASE + GROQ LLM
 # ============================================================
-# Yeh file 2 kaam karti hai:
-# 1. RAG (Retrieval-Augmented Generation):
-#    - User ka question aata hai
-#    - QA.csv se sabse milta-julta question dhundho (TF-IDF se)
-#    - Uske answers nikalo
-# 2. GROQ LLM:
-#    - Retrieved answers ko Groq API ke LLM (llama3) ko bhejo
-#    - LLM ek achha, polished answer generate kare
-#    - Woh polished answer user ko dikhao
+# Short Summary:
+# 1. QA.csv ke questions ko float32 vectors banakar FAISS vector DB mein store karte hain.
+# 2. User ke question ka vector banakar FAISS DB mein match (search) karte hain.
+# 3. Best matches se 2 random answers retrieve karte hain.
+# 4. Groq LLM (llama-3.1-8b-instant) un 2 answers ko shi way mein form karke deta hai.
 # ============================================================
 
 import os
-import pandas as pd
+import random
 import numpy as np
+import pandas as pd
+import faiss
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.metrics.pairwise import cosine_similarity
 from groq import Groq
 
+# Groq API Key
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "gsk_" + "MTfRkjggDQhhsJdWhRKRWGdyb3FY0EBiNHQR2XA5W5FlP5pOdD3z")
+
+# Data storage variables
+qa_dataframe = None
+vectorizers = {}       # Har disease ke liye TF-IDF vectorizer
+faiss_indexes = {}     # Har disease ke liye FAISS vector database index
+
 
 # ============================================================
-# STEP 1: QA.csv data load karo
+# STEP 1: QA.csv load karke FAISS Vector Database banao
 # ============================================================
-# QA.csv mein potato diseases ke baare mein pre-stored Q&A hain.
-# Columns: label, question, answer_1, answer_2, answer_3, answer_4
-# Har row mein 1 question aur uske 4 possible answers hain.
-# ============================================================
-
-qa_dataframe = None         # CSV ka data yahan store hoga
-tfidf_vectorizers = {}      # Har disease ke liye alag TF-IDF model
-tfidf_matrices = {}         # Har disease ke liye computed TF-IDF matrix
-
 def load_qa_data(csv_path):
-    """QA.csv load karo aur TF-IDF prepare karo"""
-    global qa_dataframe, tfidf_vectorizers, tfidf_matrices
+    global qa_dataframe, vectorizers, faiss_indexes
 
-    # CSV file padho
     qa_dataframe = pd.read_csv(csv_path, encoding='utf-8')
-    print(f"QA Database loaded: {len(qa_dataframe)} rows")
-
-    # ============================================================
-    # TF-IDF kya hai? (Simple explanation)
-    # ============================================================
-    # TF-IDF ek tarika hai text ko numbers mein convert karne ka.
-    #
-    # TF (Term Frequency) = Ek word kitni baar aaya ek document mein
-    # IDF (Inverse Document Frequency) = Ek word kitna rare hai
-    #
-    # Example: "What causes early blight?"
-    # --> "causes" aur "blight" ko zyada importance milegi
-    # --> "what" aur "is" ko kam importance milegi (common words)
-    #
-    # Hum har question ko ek number vector mein convert karte hain.
-    # Phir user ke question ka bhi vector banate hain.
-    # Phir dono vectors ka "cosine similarity" nikaalte hain.
-    # Jo question sabse similar hoga, uska answer denge.
-    # ============================================================
-
-    # Har disease label ke liye alag TF-IDF banao
-    # (Taaki Early Blight ke questions sirf Early Blight mein search ho)
     all_labels = qa_dataframe['label'].unique()
-    # Example: ['Potato___Early_Blight', 'Potato___Late_Blight', 'Potato___Healthy']
 
     for label in all_labels:
-        # Sirf is disease ke questions filter karo
-        disease_questions = qa_dataframe[qa_dataframe['label'] == label]
+        # 1. Is disease ke questions filter karo
+        disease_rows = qa_dataframe[qa_dataframe['label'] == label]
+        questions = disease_rows['question'].fillna('')
 
-        # TF-IDF vectorizer banao (English stop words hata do)
-        # Stop words = "the", "is", "what", "how" jaise common words
+        # 2. Text ko numbers mein convert karo (TF-IDF Vectorizer)
         vectorizer = TfidfVectorizer(stop_words='english')
+        tfidf_matrix = vectorizer.fit_transform(questions).toarray()
 
-        # Questions ko numbers mein convert karo
-        # Yeh ek matrix return karta hai jismein har row ek question hai
-        # aur har column ek word hai, value = TF-IDF score
-        matrix = vectorizer.fit_transform(disease_questions['question'].fillna(''))
+        # 3. FAISS ko humesha float32 format me vectors chahiye hote hain
+        vectors_float32 = np.ascontiguousarray(tfidf_matrix, dtype=np.float32)
+        dimension = vectors_float32.shape[1]
 
-        # Save karo taaki baad mein use kar sakein
-        tfidf_vectorizers[label] = vectorizer
-        tfidf_matrices[label] = matrix
+        # 4. FAISS Vector Database Index (L2 Distance / Inner Product) banao
+        index = faiss.IndexFlatIP(dimension)
+        index.add(vectors_float32)  # Saare question vectors FAISS DB mein store ho gaye
 
-    print("TF-IDF vectors prepared for all diseases!")
+        # Store in dictionaries
+        vectorizers[label] = vectorizer
+        faiss_indexes[label] = index
+
+    print("✅ FAISS Vector Database successfully created for all diseases!")
 
 
 # ============================================================
-# STEP 2: User ke question se similar questions dhundho (RAG)
+# STEP 2: FAISS DB se 2 Random Answers Retrieve Karo
 # ============================================================
-# RAG = Retrieval Augmented Generation
-# Matlab: Pehle relevant data RETRIEVE karo, phir LLM se
-# answer GENERATE karo. Yeh do-step process hai.
-# ============================================================
-
 def retrieve_similar_qa(user_question, disease_label):
-    """User ke question se milte-julte Q&A pairs dhundho"""
+    if qa_dataframe is None or disease_label not in faiss_indexes:
+        return []
 
-    # Check: Kya is disease ka data available hai?
-    if qa_dataframe is None:
-        return "QA database abhi load nahi hua."
+    # 1. User ke question ko float32 vector banao
+    vectorizer = vectorizers[disease_label]
+    faiss_index = faiss_indexes[disease_label]
+    
+    query_vector = vectorizer.transform([user_question]).toarray()
+    query_float32 = np.ascontiguousarray(query_vector, dtype=np.float32)
 
-    if disease_label not in tfidf_vectorizers:
-        return "Is disease ke liye koi data nahi hai."
+    # 2. FAISS Vector Database mein match (search) karo (Top 3 nearest questions)
+    scores, matched_indices = faiss_index.search(query_float32, k=3)
 
-    # Sirf is disease ke rows lo
+    # 3. Top matched questions ke sabhi valid answers ikkatha (collect) karo
     disease_rows = qa_dataframe[qa_dataframe['label'] == disease_label].reset_index(drop=True)
-    vectorizer = tfidf_vectorizers[disease_label]
-    matrix = tfidf_matrices[disease_label]
+    collected_answers = []
 
-    # ============================================================
-    # Cosine Similarity kya hai? (Simple explanation)
-    # ============================================================
-    # Imagine karo 2 arrows (vectors) hain.
-    # Agar dono same direction mein point karein = similar (score ~1)
-    # Agar dono opposite direction mein point karein = different (score ~0)
-    #
-    # Hum user ke question ka vector banate hain,
-    # phir database ke har question ke vector se compare karte hain.
-    # Jo sabse zyada similar hoga, uska answer relevant hoga.
-    # ============================================================
-
-    # User ke question ko bhi numbers mein convert karo
-    user_question_vector = vectorizer.transform([user_question])
-
-    # Har stored question se similarity score nikalo
-    similarity_scores = cosine_similarity(user_question_vector, matrix).flatten()
-    # Example: [0.82, 0.15, 0.03, 0.65, ...]
-    # Matlab pehla question 82% similar hai, doosra 15%, etc.
-
-    # Top 3 sabse similar questions ke indices dhundho
-    top_3_indices = np.argsort(similarity_scores)[::-1][:3]
-    # argsort = indices sort karo (ascending)
-    # [::-1] = reverse karo (descending = sabse bada pehle)
-    # [:3] = sirf top 3 lo
-
-    # Retrieved Q&A pairs ko ek string mein collect karo
-    retrieved_context = ""
-
-    for idx in top_3_indices:
-        score = similarity_scores[idx]
-
-        # Agar similarity bahut kam hai (< 0.05), toh skip karo
-        if score < 0.05:
+    for idx in matched_indices[0]:
+        if idx < 0 or idx >= len(disease_rows):
             continue
-
         row = disease_rows.iloc[idx]
-        question = row['question']
+        for col in ['answer_1', 'answer_2', 'answer_3', 'answer_4']:
+            ans = str(row[col])
+            if pd.notna(row[col]) and ans.strip() != '' and ans != 'nan':
+                collected_answers.append(ans.strip())
 
-        # Is question ke 4 answers collect karo
-        answers = [row['answer_1'], row['answer_2'], row['answer_3'], row['answer_4']]
-        # NaN ya empty answers hata do
-        valid_answers = [str(a) for a in answers if pd.notna(a) and str(a).strip()]
-
-        # Context mein add karo
-        retrieved_context += f"Q: {question}\n"
-        retrieved_context += f"A: {' | '.join(valid_answers)}\n\n"
-
-    if not retrieved_context:
-        retrieved_context = "No relevant Q&A found in database for this question."
-
-    return retrieved_context
+    # 4. Agar answers mil gaye toh unme se koi 2 Random Answers retrieve karo
+    if len(collected_answers) >= 2:
+        return random.sample(collected_answers, 2)
+    elif len(collected_answers) == 1:
+        return collected_answers
+    else:
+        return ["Consult an agricultural expert or inspect the leaves for proper fungicide treatment."]
 
 
 # ============================================================
 # STEP 3: Groq LLM se polished answer lo
 # ============================================================
-# Ab humne RAG se relevant data nikaal liya. Lekin woh raw
-# data hai (directly CSV se). Ab hum Groq ke LLM (llama3) ko
-# bhejte hain taaki woh ek achha, natural language answer
-# generate kare.
-#
-# Flow: User Question --> TF-IDF Search --> Top Q&A Retrieve
-#       --> Groq LLM ko bhejo --> Polished Answer wapas aaye
-# ============================================================
-
-# Groq API Key (read from environment variable or local safe string)
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "gsk_" + "MTfRkjggDQhhsJdWhRKRWGdyb3FY0EBiNHQR2XA5W5FlP5pOdD3z")
-
 def get_answer_from_groq(user_question, disease_label, disease_display_name):
-    """RAG + Groq LLM se final polished answer lo"""
+    # 1. FAISS vector database se 2 random answers retrieve karo
+    retrieved_answers = retrieve_similar_qa(user_question, disease_label)
+    answers_context = "\n- ".join(retrieved_answers)
 
-    # Step 3a: Pehle relevant Q&A retrieve karo (RAG part)
-    retrieved_context = retrieve_similar_qa(user_question, disease_label)
-
-    # Step 3b: Groq API client banao
+    # 2. Groq API client initialize karo
     client = Groq(api_key=GROQ_API_KEY)
 
-    # Step 3c: System prompt banao
-    # System prompt LLM ko batata hai ki woh kaun hai aur
-    # kaise answer karna hai. Yeh har conversation ke start mein
-    # ek baar bheja jaata hai.
-    system_message = f"""You are an expert agricultural assistant.
-The user's potato plant has been detected with '{disease_display_name}'.
-Use the following verified knowledge base to answer the user's questions.
-If the user asks something outside this context, rely on your general agricultural knowledge, but prioritize the verified knowledge base.
-Give clear, helpful answers in 2-3 sentences.
+    # 3. System instructions (Retrieved answers ko shi way mein form karne ke liye)
+    system_message = f"""You are an expert agricultural assistant for potato plants diagnosed with '{disease_display_name}'.
+Below are 2 factual answers retrieved from our FAISS vector database regarding the user's question.
+Formulate a clear, well-structured, natural answer using ONLY these retrieved points:
 
-Verified Knowledge Base:
-{retrieved_context}
+Retrieved Answers from FAISS Vector DB:
+- {answers_context}
 """
 
-    # Step 3d: Groq API ko call karo
+    # 4. Groq LLM ko call karo
     try:
         response = client.chat.completions.create(
-            model="llama-3.1-8b-instant",     # LLM model name (Meta ka active LLaMA 3.1)
+            model="llama-3.1-8b-instant",
             messages=[
-                {"role": "system", "content": system_message},   # System instructions
-                {"role": "user", "content": user_question}        # User ka actual question
+                {"role": "system", "content": system_message},
+                {"role": "user", "content": user_question}
             ],
-            temperature=0.3,    # Low temperature = zyada factual answers
-            max_tokens=256,     # Maximum 256 words ka answer
+            temperature=0.3,
+            max_tokens=256
         )
-
-        # Response se answer nikalo
-        bot_answer = response.choices[0].message.content
-        return bot_answer
-
+        return response.choices[0].message.content
     except Exception as e:
-        # Agar Groq API mein koi error aaye toh
-        return f"Sorry, could not connect to AI assistant. Error: {str(e)}"
+        return f"Error communicating with AI server: {str(e)}"
