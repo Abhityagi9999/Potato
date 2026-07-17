@@ -25,6 +25,21 @@ vectorizers = {}       # Har disease ke liye TF-IDF vectorizer
 faiss_indexes = {}     # Har disease ke liye FAISS vector database index
 
 
+# Text normalization function taaki 'prevented'/'preventing' automatically 'prevent' se match ho jaye
+def normalize_text(text):
+    if not isinstance(text, str):
+        return ""
+    words = text.lower().replace('?', ' ').replace('.', ' ').replace(',', ' ').split()
+    normalized = []
+    for w in words:
+        if w.endswith('ing') and len(w) > 5: w = w[:-3]
+        elif w.endswith('ed') and len(w) > 4: w = w[:-2]
+        elif w.endswith('es') and len(w) > 4: w = w[:-2]
+        elif w.endswith('s') and len(w) > 3: w = w[:-1]
+        normalized.append(w)
+    return ' '.join(normalized)
+
+
 # ============================================================
 # STEP 1: QA.csv load karke FAISS Vector Database banao
 # ============================================================
@@ -35,23 +50,30 @@ def load_qa_data(csv_path):
     all_labels = qa_dataframe['label'].unique()
 
     for label in all_labels:
-        # 1. Is disease ke questions filter karo
+        # 1. Is disease ke rows filter karo
         disease_rows = qa_dataframe[qa_dataframe['label'] == label]
-        questions = disease_rows['question'].fillna('')
+        
+        # 2. Question + sabhi Answers ko combine karke normalize karo (Taaki har keyword accurately index ho)
+        combined_texts = []
+        for _, row in disease_rows.iterrows():
+            full_text = str(row['question']) + ' ' + str(row['answer_1']) + ' ' + str(row['answer_2']) + ' ' + str(row['answer_3']) + ' ' + str(row['answer_4'])
+            combined_texts.append(normalize_text(full_text))
 
-        # 2. Text ko numbers mein convert karo (TF-IDF Vectorizer)
+        # 3. TF-IDF Vectorizer se numbers (vectors) me convert karo
         vectorizer = TfidfVectorizer(stop_words='english')
-        tfidf_matrix = vectorizer.fit_transform(questions).toarray()
+        tfidf_matrix = vectorizer.fit_transform(combined_texts).toarray()
 
-        # 3. FAISS ko humesha float32 format me vectors chahiye hote hain
+        # 4. FAISS ko float32 format me vectors chahiye hote hain
         vectors_float32 = np.ascontiguousarray(tfidf_matrix, dtype=np.float32)
+        
+        # Cosine similarity ke liye vectors ko normalize karo
+        faiss.normalize_L2(vectors_float32)
         dimension = vectors_float32.shape[1]
 
-        # 4. FAISS Vector Database Index (L2 Distance / Inner Product) banao
+        # 5. FAISS Vector Database Index (Inner Product / Cosine Similarity) banao
         index = faiss.IndexFlatIP(dimension)
-        index.add(vectors_float32)  # Saare question vectors FAISS DB mein store ho gaye
+        index.add(vectors_float32)
 
-        # Store in dictionaries
         vectorizers[label] = vectorizer
         faiss_indexes[label] = index
 
@@ -65,12 +87,14 @@ def retrieve_similar_qa(user_question, disease_label):
     if qa_dataframe is None or disease_label not in faiss_indexes:
         return []
 
-    # 1. User ke question ko float32 vector banao
+    # 1. User ke question ko normalize karke float32 vector banao
     vectorizer = vectorizers[disease_label]
     faiss_index = faiss_indexes[disease_label]
     
-    query_vector = vectorizer.transform([user_question]).toarray()
+    clean_query = normalize_text(user_question)
+    query_vector = vectorizer.transform([clean_query]).toarray()
     query_float32 = np.ascontiguousarray(query_vector, dtype=np.float32)
+    faiss.normalize_L2(query_float32)
 
     # 2. FAISS Vector Database me match (search) karo (Top 1 best matching question)
     scores, matched_indices = faiss_index.search(query_float32, k=1)
