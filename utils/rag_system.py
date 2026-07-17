@@ -72,23 +72,22 @@ def retrieve_similar_qa(user_question, disease_label):
     query_vector = vectorizer.transform([user_question]).toarray()
     query_float32 = np.ascontiguousarray(query_vector, dtype=np.float32)
 
-    # 2. FAISS Vector Database mein match (search) karo (Top 3 nearest questions)
-    scores, matched_indices = faiss_index.search(query_float32, k=3)
+    # 2. FAISS Vector Database me match (search) karo (Top 1 best matching question)
+    scores, matched_indices = faiss_index.search(query_float32, k=1)
 
-    # 3. Top matched questions ke sabhi valid answers ikkatha (collect) karo
+    # 3. Sirf Top 1 best matched question ke 4 answers nikaalo
     disease_rows = qa_dataframe[qa_dataframe['label'] == disease_label].reset_index(drop=True)
     collected_answers = []
 
-    for idx in matched_indices[0]:
-        if idx < 0 or idx >= len(disease_rows):
-            continue
-        row = disease_rows.iloc[idx]
+    best_idx = matched_indices[0][0]
+    if best_idx >= 0 and best_idx < len(disease_rows):
+        row = disease_rows.iloc[best_idx]
         for col in ['answer_1', 'answer_2', 'answer_3', 'answer_4']:
             ans = str(row[col])
             if pd.notna(row[col]) and ans.strip() != '' and ans != 'nan':
                 collected_answers.append(ans.strip())
 
-    # 4. Agar answers mil gaye toh unme se koi 2 Random Answers retrieve karo
+    # 4. Usi exact question ke 4 answers me se koi 2 Random Answers retrieve karo
     if len(collected_answers) >= 2:
         return random.sample(collected_answers, 2)
     elif len(collected_answers) == 1:
@@ -108,16 +107,17 @@ def get_answer_from_groq(user_question, disease_label, disease_display_name):
     # 2. Groq API client initialize karo
     client = Groq(api_key=GROQ_API_KEY)
 
-    # 3. System instructions (Retrieved answers ko shi way me chhota aur crisp likhne ke liye)
+    # 3. System instructions (Retrieved answers ko exactly form karne ke liye, bina hallucination ke)
     system_message = f"""You are an expert agricultural assistant for potato plants diagnosed with '{disease_display_name}'.
-Below are 2 factual answers retrieved from our FAISS vector database regarding the user's question.
-Formulate a SHORT and CRISP answer in MAXIMUM 2 to 3 sentences (under 50 words) using ONLY these retrieved points. Do NOT write long paragraphs or numbered lists:
+Below are 2 factual answers retrieved from our FAISS vector database specifically matching the user's question.
+You MUST strictly rephrase these exact 2 points into 2 natural, clear sentences.
+CRITICAL: Do NOT add any outside knowledge, extra tips, or facts that are NOT explicitly written in the points below!
 
 Retrieved Answers from FAISS Vector DB:
 - {answers_context}
 """
 
-    # 4. Groq LLM ko call karo (max_tokens=90 taaki answer lamba na ho)
+    # 4. Groq LLM ko call karo (max_tokens=90 taaki answer chhota aur exact ho)
     try:
         response = client.chat.completions.create(
             model="llama-3.1-8b-instant",
@@ -125,7 +125,7 @@ Retrieved Answers from FAISS Vector DB:
                 {"role": "system", "content": system_message},
                 {"role": "user", "content": user_question}
             ],
-            temperature=0.3,
+            temperature=0.2,
             max_tokens=90
         )
         return response.choices[0].message.content
